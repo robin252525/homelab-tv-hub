@@ -49,3 +49,23 @@ sudo systemctl enable --now tv-hub-refresh.timer
 - **Strzałka w lewo / w prawo** — pokazanie / ukrycie listy kanałów
 - **OK / Enter** — włączenie dźwięku / odtwarzania
 - **🛡 Auto: WŁ** — wbudowany Watchdog anty-zacięciowy (po 6 s postoju klatki odnawia bufor, po 12 s automatycznie przeładowuje strumień z zachowaniem dźwięku)
+
+---
+
+## Licencja i komponenty zewnętrzne
+
+Kod własny projektu (`wall/`, `scripts/`, `Dockerfile`, `docker-compose.yml`, `systemd/`) udostępniany jest na licencji **MIT** — szczegóły w pliku [LICENSE](LICENSE).
+
+Projekt wykorzystuje lub orkiestruje następujące zewnętrzne projekty open-source na ich własnych licencjach:
+- **[hls.js](https://github.com/video-dev/hls.js)** (`1.5.15`) — licencja **Apache-2.0** (pobierany lokalnie w `Dockerfile` do odtwarzania HLS w przeglądarce)
+- **[Jellyfin](https://github.com/jellyfin/jellyfin)** — licencja **GPL-2.0** (osobny kontener Docker)
+- **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)** — licencja **AGPL-3.0** (osobny kontener Docker)
+- **[iptv-org/iptv](https://github.com/iptv-org/iptv)** — licencja **The Unlicense** (publiczny katalog źródeł M3U używany przez `scripts/refresh_channels.py`)
+
+## Nota prawna / Legal Disclaimer
+
+- Ten projekt **nie hostuje, nie przechowuje ani nie retransmituje** żadnych materiałów wideo ani transmisji telewizyjnych chronionych prawem autorskim.
+- Projekt **nie omija zabezpieczeń DRM ani blokad regionalnych (geoblokad)**.
+- Narzędzie służy wyłącznie do lokalnego organizowania i odtwarzania publicznie dostępnych, oficjalnych strumieni FTA/FAST oraz prywatnych playlist użytkownika. Prawa autorskie do poszczególnych transmisji należą do ich właścicieli (nadawców). Użytkownik ponosi pełną odpowiedzialność za zgodność korzystania z narzędzia z lokalnym prawem.
+
+*Disclaimer (EN): This project does not host, store, or redistribute any copyrighted media or broadcast streams, nor does it circumvent DRM or geo-restrictions. It is a self-hosted tool for organizing and playing publicly available FTA/FAST streams and user-supplied playlists. All broadcast rights belong to their respective owners.*
