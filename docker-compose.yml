@@ -1,0 +1,47 @@
+services:
+  tv-wall:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tv-wall
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - TZ=${TZ:-Europe/Warsaw}
+      - PORT=${TV_WALL_PORT:-80}
+      - ALLOWED_LOCAL_HOSTS=${ALLOWED_LOCAL_HOSTS:-dispatcharr}
+    volumes:
+      - ./playlists:/playlists
+
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - TZ=${TZ:-Europe/Warsaw}
+      - JELLYFIN_PublishedServerUrl=${JELLYFIN_URL:-http://localhost:8096}
+    # Uncomment for Intel QuickSync / VA-API hardware transcoding:
+    # devices:
+    #   - /dev/dri/renderD128:/dev/dri/renderD128
+    #   - /dev/dri/card0:/dev/dri/card0
+    volumes:
+      - ./data/jellyfin/config:/config
+      - ./data/jellyfin/cache:/cache
+      - ${MEDIA_DIR:-./media}:/media:ro
+      - ./playlists:/playlists:ro
+
+  dispatcharr:
+    image: ghcr.io/dispatcharr/dispatcharr:latest
+    container_name: dispatcharr
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - TZ=${TZ:-Europe/Warsaw}
+      - DISPATCHARR_ENV=aio
+      - REDIS_HOST=localhost
+      - CELERY_BROKER_URL=redis://localhost:6379/0
+      - DISPATCHARR_LOG_LEVEL=info
+    volumes:
+      - ./data/dispatcharr:/data
+      - ./playlists:/playlists:ro

@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Homelab TV Hub — Multi-View Live TV</title>
+  <script src="/hls.min.js"></script>
+  <style>
+    :root { --bg:#080b12; --panel:#101622; --border:#1e2a3d; --accent:#38bdf8; --accent2:#22c55e; --danger:#ef4444; --text:#e2e8f0; --muted:#94a3b8; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+    header { background:var(--panel); border-bottom:1px solid var(--border); padding:8px 14px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; z-index:20; }
+    .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:15px; letter-spacing:.4px; }
+    .dot { width:9px; height:9px; border-radius:50%; background:var(--danger); box-shadow:0 0 8px var(--danger); animation:pulse 1.8s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+    .controls,.links { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+    button,a.nav-btn,select { background:#162032; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:5px 9px; font-size:12px; cursor:pointer; text-decoration:none; transition:all .15s; }
+    button:hover,a.nav-btn:hover { border-color:var(--accent); background:#1c2a42; }
+    button.active { background:#0c4a6e; border-color:var(--accent); color:#fff; font-weight:600; }
+    a.nav-btn.primary { background:#14532d; border-color:#22c55e; color:#dcfce7; }
+    a.nav-btn.iptv { background:#3b1d5e; border-color:#a855f7; color:#f3e8ff; }
+    .wall { flex:1; display:grid; gap:6px; padding:6px; min-height:0; }
+    .wall.grid-1 { grid-template-columns:1fr; grid-template-rows:1fr; }
+    .wall.grid-4 { grid-template-columns:repeat(2,1fr); grid-template-rows:repeat(2,1fr); }
+    .wall.grid-6 { grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr); }
+    .wall.grid-9 { grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); }
+    @media (max-width:900px) { .wall.grid-4,.wall.grid-6,.wall.grid-9 { grid-template-columns:1fr; grid-template-rows:auto; overflow-y:auto; } .tile{min-height:240px;} }
+    .tile { position:relative; background:#000; border:1px solid var(--border); border-radius:8px; overflow:hidden; display:flex; flex-direction:column; min-height:0; }
+    .tile.audio-on { border-color:var(--accent2); box-shadow:0 0 0 1px var(--accent2); }
+    .tile-bar { position:absolute; top:0; left:0; right:0; padding:6px 8px; background:linear-gradient(to bottom,rgba(8,11,18,.92),rgba(8,11,18,0)); display:flex; align-items:center; justify-content:space-between; gap:6px; z-index:10; }
+    .tile-bar select { max-width:65%; background:rgba(16,22,34,.88); font-size:12px; padding:3px 6px; }
+    .tile-actions { display:flex; gap:4px; align-items:center; }
+    .tile-actions button { padding:3px 7px; font-size:12px; background:rgba(16,22,34,.85); }
+    .tile-actions button.sound-active { background:#14532d; border-color:#22c55e; }
+    video { width:100%; height:100%; object-fit:contain; background:#000; cursor:pointer; }
+    .status-badge { position:absolute; bottom:8px; left:8px; background:rgba(8,11,18,.82); border:1px solid var(--border); padding:2px 7px; border-radius:4px; font-size:11px; color:var(--muted); pointer-events:none; }
+    .status-badge.live { color:#86efac; border-color:#166534; }
+    .status-badge.err { color:#fca5a5; border-color:#991b1b; }
+    .modal-backdrop { display:none; position:fixed; inset:0; background:rgba(0,0,0,.72); z-index:50; align-items:center; justify-content:center; }
+    .modal-backdrop.open { display:flex; }
+    .modal { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:18px; width:440px; max-width:94vw; display:flex; flex-direction:column; gap:10px; }
+    .modal input, .modal select { width:100%; padding:8px 10px; background:#080b12; color:var(--text); border:1px solid var(--border); border-radius:6px; font-size:13px; }
+    .modal-row { display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
+    .m3u-box { font-size:11px; color:var(--muted); background:#080b12; border:1px dashed var(--border); padding:8px; border-radius:6px; word-break:break-all; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="dot"></span><span>HOMELAB TV HUB</span></div>
+    <div class="controls">
+      <button onclick="setGrid(1)" id="btn-g1">1×1</button>
+      <button onclick="setGrid(4)" id="btn-g4" class="active">2×2</button>
+      <button onclick="setGrid(6)" id="btn-g6">3×2</button>
+      <button onclick="setGrid(9)" id="btn-g9">3×3</button>
+      <span style="color:#334155">|</span>
+      <button onclick="applyPreset('news')" id="btn-p-news" class="active">📰 News</button>
+      <button onclick="applyPreset('pl')" id="btn-p-pl">🇵🇱 Polska</button>
+      <button onclick="applyPreset('world')" id="btn-p-world">🌍 Świat</button>
+      <select id="f-lang" onchange="setAudioLangFilter(this.value)">
+        <option value="all" id="opt-lang-all">🗣 Wszystkie języki</option>
+        <option value="pl">🇵🇱 Polski (PL)</option>
+        <option value="en">🇬🇧 English (EN)</option>
+        <option value="de">🇩🇪 Deutsch (DE)</option>
+        <option value="fr">🇫🇷 Français (FR)</option>
+        <option value="es">🇪🇸 Español (ES)</option>
+        <option value="uk">🇺🇦 Українська (UK)</option>
+        <option value="other" id="opt-lang-other">🌐 Inne</option>
+      </select>
+      <button id="f-subs" onclick="toggleSubsFilter()">💬 CC/Napisy</button>
+      <button id="btn-add" onclick="openModal()">➕ Dodaj / M3U</button>
+    </div>
+    <div class="links">
+      <select id="ui-lang" onchange="setUiLang(this.value)" title="Menu Language">
+        <option value="pl">🇵🇱 PL</option>
+        <option value="en">🇬🇧 EN</option>
+        <option value="de">🇩🇪 DE</option>
+        <option value="es">🇪🇸 ES</option>
+        <option value="fr">🇫🇷 FR</option>
+        <option value="uk">🇺🇦 UK</option>
+      </select>
+      <a class="nav-btn" id="lnk-tv" href="/tv">📺 Smart TV</a>
+      <a class="nav-btn primary" id="lnk-jf" href="#" target="_blank">🎬 Jellyfin</a>
+      <a class="nav-btn iptv" id="lnk-dp" href="#" target="_blank">📡 Dispatcharr</a>
+      <a class="nav-btn" href="/playlist.m3u" target="_blank">📄 M3U</a>
+    </div>
+  </header>
+  <main id="wall" class="wall grid-4"></main>
+  <div id="modal" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal">
+      <h3 id="m-title" style="font-size:15px;">Dodaj własny kanał Live TV (.m3u8)</h3>
+      <input id="ch-name" placeholder="Nazwa kanału" />
+      <input id="ch-url" placeholder="URL (.m3u8)" />
+      <select id="ch-lang">
+        <option value="pl">🇵🇱 Polski (pl)</option>
+        <option value="en">🇬🇧 English (en)</option>
+        <option value="de">🇩🇪 Deutsch (de)</option>
+        <option value="fr">🇫🇷 Français (fr)</option>
+        <option value="es">🇪🇸 Español (es)</option>
+        <option value="uk">🇺🇦 Українська (uk)</option>
+      </select>
+      <input id="ch-group" placeholder="Kategoria" value="Custom" />
+      <div class="m3u-box">
+        <b id="m-m3u-lbl">Twoja playlista M3U:</b><br/>
+        <code id="m3u-url">/playlist.m3u</code>
+      </div>
+      <div class="modal-row">
+        <button id="m-cancel" onclick="closeModal()">Anuluj</button>
+        <button id="m-save" onclick="addCustomChannel()" class="active">Zapisz</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    const I18N = {
+      pl: { pNews:'📰 News Wall', pPl:'🇵🇱 Polska TV', pWorld:'🌍 Świat', langAll:'🗣 Wszystkie języki', langOther:'🌐 Inne', subs:'💬 Napisy/CC', add:'➕ Dodaj / M3U', tv:'📺 Tryb TV', mTitle:'Dodaj własny kanał Live TV (.m3u8)', mM3u:'Twoja playlista M3U (Jellyfin / Dispatcharr / VLC / Smart TV):', cancel:'Anuluj', save:'Zapisz kanał', conn:'Łączenie...', err:'Błąd strumienia (kliknij ↻ lub zmień kanał)' },
+      en: { pNews:'📰 News Wall', pPl:'🇵🇱 Poland TV', pWorld:'🌍 World', langAll:'🗣 All languages', langOther:'🌐 Other', subs:'💬 Subtitles/CC', add:'➕ Add / M3U', tv:'📺 Smart TV', mTitle:'Add Custom Live TV Channel (.m3u8)', mM3u:'Your M3U playlist (Jellyfin / Dispatcharr / VLC / Smart TV):', cancel:'Cancel', save:'Save channel', conn:'Connecting...', err:'Stream error (click ↻ or switch channel)' },
+      de: { pNews:'📰 News Wall', pPl:'🇵🇱 Polen TV', pWorld:'🌍 Welt', langAll:'🗣 Alle Sprachen', langOther:'🌐 Andere', subs:'💬 Untertitel/CC', add:'➕ Neu / M3U', tv:'📺 Smart TV', mTitle:'Eigenen Live-TV-Sender hinzufügen (.m3u8)', mM3u:'Deine M3U-Playlist (Jellyfin / Dispatcharr / VLC / Smart TV):', cancel:'Abbrechen', save:'Speichern', conn:'Verbinde...', err:'Stream-Fehler (↻ klicken oder Sender wechseln)' },
+      es: { pNews:'📰 Noticias', pPl:'🇵🇱 Polonia TV', pWorld:'🌍 Mundo', langAll:'🗣 Todos idiomas', langOther:'🌐 Otros', subs:'💬 Subtítulos/CC', add:'➕ Añadir / M3U', tv:'📺 Smart TV', mTitle:'Añadir canal Live TV (.m3u8)', mM3u:'Tu lista M3U (Jellyfin / Dispatcharr / VLC / Smart TV):', cancel:'Cancelar', save:'Guardar', conn:'Conectando...', err:'Error de señal (pulsa ↻ o cambia canal)' },
+      fr: { pNews:'📰 Info Wall', pPl:'🇵🇱 Pologne TV', pWorld:'🌍 Monde', langAll:'🗣 Toutes langues', langOther:'🌐 Autres', subs:'💬 Sous-titres/CC', add:'➕ Ajouter / M3U', tv:'📺 Smart TV', mTitle:'Ajouter une chaîne Live TV (.m3u8)', mM3u:'Votre playlist M3U (Jellyfin / Dispatcharr / VLC / Smart TV) :', cancel:'Annuler', save:'Enregistrer', conn:'Connexion...', err:'Erreur flux (cliquer ↻ ou changer chaîne)' },
+      uk: { pNews:'📰 Новини', pPl:'🇵🇱 Польща ТБ', pWorld:'🌍 Світ', langAll:'🗣 Усі мови', langOther:'🌐 Інші', subs:'💬 Субтитри/CC', add:'➕ Додати / M3U', tv:'📺 Smart TV', mTitle:'Додати власний канал (.m3u8)', mM3u:'Ваш плейлист M3U (Jellyfin / Dispatcharr / VLC / Smart TV):', cancel:'Скасувати', save:'Зберегти', conn:'Підключення...', err:'Помилка потоку (натисніть ↻ або змініть канал)' }
+    };
+    let uiLang = localStorage.getItem('tv_ui_lang') || ((navigator.language || 'pl').slice(0,2).toLowerCase());
+    if (!I18N[uiLang]) uiLang = 'pl';
+    const T = (k) => (I18N[uiLang] && I18N[uiLang][k]) || I18N.pl[k] || k;
+
+    let allChannels = [], filteredChannels = [];
+    let audioLangFilter = localStorage.getItem('tv_lang_filter') || 'all';
+    let subsOnlyFilter = (localStorage.getItem('tv_subs_filter') === '1');
+    let gridCount = Number(localStorage.getItem('tv_grid') || 4);
+    let slotUrls = JSON.parse(localStorage.getItem('tv_slots') || '[]');
+    let activeAudioSlot = -1, hlsInstances = [];
+
+    const PRESET_PATTERNS = {
+      news: ['Polsat News (1080p)','Euronews','Telewizja Biznesowa','Reuters TV','DW English','CNBC UK','ABC News Live','CBS News 24/7','Al Jazeera'],
+      pl: ['Polsat News (1080p)','Polsat News Polityka','Euronews','Telewizja Biznesowa','TV Puls','Puls 2','FILMBOX+ Hits','Echo24','4 Fun TV'],
+      world: ['Reuters TV','DW English','CNBC UK','ABC News Live','CBS News 24/7','BBC News','Al Jazeera','France 24','NHK World-Japan']
+    };
+
+    function applyUiStrings() {
+      document.documentElement.lang = uiLang;
+      document.getElementById('ui-lang').value = uiLang;
+      document.getElementById('btn-p-news').textContent = T('pNews');
+      document.getElementById('btn-p-pl').textContent = T('pPl');
+      document.getElementById('btn-p-world').textContent = T('pWorld');
+      document.getElementById('opt-lang-all').textContent = T('langAll');
+      document.getElementById('opt-lang-other').textContent = T('langOther');
+      const fs = document.getElementById('f-subs'); fs.textContent = T('subs'); fs.className = subsOnlyFilter ? 'active' : '';
+      document.getElementById('btn-add').textContent = T('add');
+      document.getElementById('lnk-tv').textContent = T('tv');
+      document.getElementById('m-title').textContent = T('mTitle');
+      document.getElementById('m-m3u-lbl').textContent = T('mM3u');
+      document.getElementById('m-cancel').textContent = T('cancel');
+      document.getElementById('m-save').textContent = T('save');
+    }
+
+    function setUiLang(l) { if (!I18N[l]) return; uiLang = l; localStorage.setItem('tv_ui_lang', l); applyUiStrings(); }
+    function setAudioLangFilter(v) { audioLangFilter = v; localStorage.setItem('tv_lang_filter', v); refreshFiltered(true); }
+    function toggleSubsFilter() { subsOnlyFilter = !subsOnlyFilter; localStorage.setItem('tv_subs_filter', subsOnlyFilter ? '1' : '0'); document.getElementById('f-subs').className = subsOnlyFilter ? 'active' : ''; refreshFiltered(true); }
+
+    function matchesFilters(c) {
+      if (subsOnlyFilter && !c.hasSubs) return false;
+      if (audioLangFilter === 'all') return true;
+      const langs = (c.audioLangs && c.audioLangs.length) ? c.audioLangs : [c.lang || 'en'];
+      const subLangs = c.subLangs || [];
+      if (audioLangFilter === 'other') return langs.every(l => !['pl','en','de','fr','es','uk'].includes(l));
+      return langs.includes(audioLangFilter) || subLangs.includes(audioLangFilter);
+    }
+
+    function refreshFiltered(resetSlots) {
+      filteredChannels = allChannels.filter(matchesFilters);
+      if (resetSlots) {
+        slotUrls = filteredChannels.slice(0, 9).map(c => c.url);
+        localStorage.setItem('tv_slots', JSON.stringify(slotUrls));
+      }
+      renderWall();
+    }
+
+    function findByPattern(patterns) {
+      const src = filteredChannels.length ? filteredChannels : allChannels;
+      const picked = [], used = new Set();
+      for (const pat of patterns) {
+        const hit = src.find(c => !used.has(c.url) && c.name.toLowerCase().includes(pat.toLowerCase()));
+        if (hit) { picked.push(hit.url); used.add(hit.url); }
+      }
+      for (const c of src) { if (picked.length >= 9) break; if (!used.has(c.url)) { picked.push(c.url); used.add(c.url); } }
+      return picked;
+    }
+
+    async function init() {
+      document.getElementById('lnk-jf').href = 'http://' + location.hostname + ':8096';
+      document.getElementById('lnk-dp').href = 'http://' + location.hostname + ':9191';
+      document.getElementById('m3u-url').textContent = location.origin + '/playlist.m3u';
+      document.getElementById('f-lang').value = audioLangFilter;
+      applyUiStrings();
+      const r = await fetch('/api/channels'); const data = await r.json();
+      allChannels = [...(data.custom || []), ...(data.official || [])];
+      filteredChannels = allChannels.filter(matchesFilters);
+      if (!slotUrls.length) slotUrls = findByPattern(PRESET_PATTERNS.news);
+      setGrid(gridCount, false);
+    }
+
+    function applyPreset(name) {
+      document.querySelectorAll('[id^="btn-p-"]').forEach(b => b.classList.remove('active'));
+      const b = document.getElementById('btn-p-' + name); if (b) b.classList.add('active');
+      slotUrls = findByPattern(PRESET_PATTERNS[name] || PRESET_PATTERNS.news);
+      localStorage.setItem('tv_slots', JSON.stringify(slotUrls)); renderWall();
+    }
+    function setGrid(n, save = true) {
+      gridCount = n; if (save) localStorage.setItem('tv_grid', String(n));
+      document.querySelectorAll('[id^="btn-g"]').forEach(b => b.classList.remove('active'));
+      const btn = document.getElementById('btn-g' + n); if (btn) btn.classList.add('active');
+      document.getElementById('wall').className = 'wall grid-' + n; renderWall();
+    }
+    function destroyAllHls() { for (const h of hlsInstances) { try { h.destroy(); } catch {} } hlsInstances = []; }
+    function setAudioSlot(idx) {
+      activeAudioSlot = (activeAudioSlot === idx) ? -1 : idx;
+      document.querySelectorAll('.tile').forEach((tile, i) => {
+        const v = tile.querySelector('video'), btn = tile.querySelector('.sound-btn'), on = (i === activeAudioSlot);
+        if (v) v.muted = !on; tile.classList.toggle('audio-on', on);
+        if (btn) { btn.textContent = on ? '🔊' : '🔇'; btn.classList.toggle('sound-active', on); }
+      });
+    }
+    function attachStream(video, badge, url, idx) {
+      badge.textContent = T('conn'); badge.className = 'status-badge';
+      const proxied = '/proxy?url=' + encodeURIComponent(url) + '&_r=' + Date.now();
+      if (Hls.isSupported()) {
+        const hls = new Hls({ lowLatencyMode: false, maxBufferLength: 25, liveSyncDurationCount: 3, fragLoadingMaxRetry: 5, enableWorker: true });
+        hls.loadSource(proxied); hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => { badge.textContent = '● LIVE'; badge.className = 'status-badge live'; video.play().catch(() => {}); });
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (!data || !data.fatal) return;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch {} return; }
+          badge.textContent = T('err'); badge.className = 'status-badge err';
+        });
+        hlsInstances[idx] = hls;
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = proxied;
+        video.addEventListener('loadedmetadata', () => { badge.textContent = '● LIVE'; badge.className = 'status-badge live'; video.play().catch(() => {}); });
+      }
+    }
+    function renderWall() {
+      destroyAllHls(); const wall = document.getElementById('wall'); wall.innerHTML = '';
+      const list = filteredChannels.length ? filteredChannels : allChannels;
+      for (let i = 0; i < gridCount; i++) {
+        const currentUrl = slotUrls[i] || (list[i] && list[i].url) || '';
+        const tile = document.createElement('div'); tile.className = 'tile' + (i === activeAudioSlot ? ' audio-on' : '');
+        const bar = document.createElement('div'); bar.className = 'tile-bar';
+        const sel = document.createElement('select');
+        list.forEach(ch => {
+          const opt = document.createElement('option'); opt.value = ch.url;
+          const lc = (ch.lang || ch.cat || '').toUpperCase();
+          opt.textContent = `[${lc}] ${ch.name}${ch.hasSubs ? ' 💬' : ''}`;
+          if (ch.url === currentUrl) opt.selected = true; sel.appendChild(opt);
+        });
+        sel.onchange = () => {
+          slotUrls[i] = sel.value; localStorage.setItem('tv_slots', JSON.stringify(slotUrls));
+          if (hlsInstances[i]) { try { hlsInstances[i].destroy(); } catch {} }
+          attachStream(video, badge, sel.value, i);
+        };
+        const actions = document.createElement('div'); actions.className = 'tile-actions';
+        const soundBtn = document.createElement('button');
+        soundBtn.className = 'sound-btn' + (i === activeAudioSlot ? ' sound-active' : '');
+        soundBtn.textContent = i === activeAudioSlot ? '🔊' : '🔇';
+        soundBtn.onclick = (e) => { e.stopPropagation(); setAudioSlot(i); };
+        const reloadBtn = document.createElement('button'); reloadBtn.textContent = '↻';
+        reloadBtn.onclick = (e) => { e.stopPropagation(); if (hlsInstances[i]) { try { hlsInstances[i].destroy(); } catch {} } attachStream(video, badge, sel.value, i); };
+        const fsBtn = document.createElement('button'); fsBtn.textContent = '⛶';
+        fsBtn.onclick = (e) => { e.stopPropagation(); if (video.requestFullscreen) video.requestFullscreen(); };
+        actions.append(soundBtn, reloadBtn, fsBtn); bar.append(sel, actions);
+        const video = document.createElement('video'); video.autoplay = true; video.playsInline = true; video.muted = (i !== activeAudioSlot);
+        video.onclick = () => setAudioSlot(i);
+        const badge = document.createElement('div'); badge.className = 'status-badge'; badge.textContent = T('conn');
+        tile.append(bar, video, badge); wall.appendChild(tile);
+        if (currentUrl) attachStream(video, badge, currentUrl, i);
+      }
+    }
+    function openModal() { document.getElementById('modal').classList.add('open'); }
+    function closeModal() { document.getElementById('modal').classList.remove('open'); }
+    async function addCustomChannel() {
+      const name = document.getElementById('ch-name').value.trim();
+      const url = document.getElementById('ch-url').value.trim();
+      const lang = document.getElementById('ch-lang').value || 'pl';
+      const group = document.getElementById('ch-group').value.trim() || 'Custom';
+      if (!name || !url) return;
+      const r = await fetch('/api/channels', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name,url,group,lang}) });
+      if (r.ok) { document.getElementById('ch-name').value=''; document.getElementById('ch-url').value=''; closeModal(); await init(); slotUrls[0]=url; localStorage.setItem('tv_slots', JSON.stringify(slotUrls)); renderWall(); }
+    }
+    init();
+  </script>
+</body>
+</html>

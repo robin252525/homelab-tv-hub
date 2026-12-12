@@ -1,0 +1,9 @@
+.env
+data/
+media/
+playlists/official_channels.json
+playlists/custom_channels.json
+playlists/*.m3u
+wall/hls.min.js
+*.log
+.DS_Store

@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh and verify Homelab TV Hub official channels
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/tv-hub/scripts/refresh_channels.py
+StandardOutput=append:/var/log/tv-hub-refresh.log
+StandardError=append:/var/log/tv-hub-refresh.log
